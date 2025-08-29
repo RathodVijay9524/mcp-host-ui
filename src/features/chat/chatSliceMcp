@@ -1,0 +1,86 @@
+import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8080';
+
+export const sendChat = createAsyncThunk(
+  'chat/send',
+  async ({ message, provider = 'gemini', model = '' }, { signal, rejectWithValue }) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/ai/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, provider, model }),
+        signal,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status} ${res.statusText} ${text}`);
+      }
+      const data = await res.json();
+      return { 
+        answer: data.answer, 
+        provider: data.provider || provider, 
+        model: data.model || model 
+      };
+    } catch (e) {
+      return rejectWithValue(e.message || 'Request failed');
+    }
+  }
+);
+
+const chatSliceMcp = createSlice({
+  name: 'chatMcp',
+  initialState: {
+    messages: [],
+    provider: 'gemini',
+    model: '',
+    loading: false,
+    error: null,
+  },
+  reducers: {
+    setProvider: (state, action) => { state.provider = action.payload; },
+    setModel: (state, action) => { state.model = action.payload; },
+    clear: (state) => { state.messages = []; state.error = null; },
+  },
+  extraReducers: (builder) => {
+    builder
+      .addCase(sendChat.pending, (state, action) => {
+        state.loading = true;
+        state.error = null;
+        const { message, provider, model } = action.meta.arg;
+        state.messages.push({
+          id: crypto.randomUUID(),
+          role: 'user',
+          text: message,
+          provider: provider ?? state.provider,
+          model: model ?? state.model,
+          at: Date.now(),
+        });
+      })
+      .addCase(sendChat.fulfilled, (state, action) => {
+        state.loading = false;
+        const { answer, provider, model } = action.payload;
+        state.messages.push({
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text: answer,
+          provider,
+          model,
+          at: Date.now(),
+        });
+      })
+      .addCase(sendChat.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload || action.error.message || 'Unknown error';
+        state.messages.push({
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          text: `⚠️ ${state.error}`,
+          at: Date.now(),
+        });
+      });
+  },
+});
+
+export const { setProvider, setModel, clear } = chatSliceMcp.actions;
+export default chatSliceMcp.reducer;
